@@ -23,6 +23,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import { getPasswordPolicyError } from "@/lib/password-policy";
+import { PasswordPolicyChecklist } from "@/components/auth/password-policy-checklist";
 
 const isConfiguredRemoteDomain = (url?: string | null) => {
   if (!url) return false;
@@ -169,6 +171,14 @@ export default function AccountSettings({ refresh }: { readonly refresh: () => v
           setLoading(false);
           return;
         }
+
+        const newPasswordError = getPasswordPolicyError(formData.newPassword);
+        if (newPasswordError) {
+          toast.error(newPasswordError);
+          setLoading(false);
+          return;
+        }
+
         payload.currentPassword = formData.currentPassword;
         payload.newPassword = formData.newPassword;
       }
@@ -391,7 +401,7 @@ export default function AccountSettings({ refresh }: { readonly refresh: () => v
                   type={showNewPw ? "text" : "password"}
                   value={formData.newPassword}
                   onChange={(e) => setFormData({ ...formData, newPassword: e.target.value })}
-                  placeholder="Enter secure new password (min 6 chars)"
+                  placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol"
                   className="rounded-xl border-gray-200 text-xs py-2 bg-white pr-9"
                 />
                 <button
@@ -402,6 +412,7 @@ export default function AccountSettings({ refresh }: { readonly refresh: () => v
                   {showNewPw ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
               </div>
+              <PasswordPolicyChecklist password={formData.newPassword} />
             </div>
           </div>
         </div>

@@ -12,18 +12,27 @@ export interface AdminCallData {
   callerName?: string;
   message?: string;
   timestamp: string;
+  tableNumber?: string;
+  restaurantName?: string;
+  source?: "CUSTOMER" | "ADMIN";
+  forAllWaiters?: boolean;
 }
 
 interface AdminCallAlertModalProps {
   readonly callData: AdminCallData | null;
   readonly onDismiss: () => void;
   readonly onAcknowledgeSuccess?: () => void;
+  /** The waiter who is actually tapping "I'm On My Way". */
+  readonly ackWaiterId?: string;
+  readonly ackWaiterName?: string;
 }
 
 export function AdminCallAlertModal({
   callData,
   onDismiss,
   onAcknowledgeSuccess,
+  ackWaiterId,
+  ackWaiterName,
 }: Readonly<AdminCallAlertModalProps>) {
   const audioContextRef = useRef<AudioContext | null>(null);
   const chimeIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -105,32 +114,58 @@ export function AdminCallAlertModal({
   const handleAcknowledge = async () => {
     if (!callData) return;
     setIsSendingAck(true);
+
+    const respondingWaiterId = ackWaiterId || callData.waiterId;
+    const respondingWaiterName = ackWaiterName || callData.waiterName || "Waiter";
+    const destinationLabel = callData.tableNumber ? `Table ${callData.tableNumber}` : "the table";
+
     try {
-      await fetch("/api/waiter/call/acknowledge", {
+      const res = await fetch("/api/waiter/call/acknowledge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           callId: callData.id,
-          waiterId: callData.waiterId,
-          waiterName: callData.waiterName,
-          message: `${callData.waiterName || "Waiter"} acknowledged: I'm on my way to the counter! 🏃`,
+          waiterId: respondingWaiterId,
+          waiterName: respondingWaiterName,
+          message: `${respondingWaiterName} acknowledged: I'm on my way to ${destinationLabel}! 🏃`,
         }),
       });
+
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error || "Could not notify the admin.");
+      }
+
       toast.success("Admin notified: You're on the way! 🏃", { id: "ack-call" });
+      // Clears the modal and remembers this call as handled. Do NOT call
+      // onDismiss here: that would send a "dismiss" request and overwrite the
+      // ACKNOWLEDGED status, so the admin would never see the confirmation.
       onAcknowledgeSuccess?.();
     } catch (err) {
       console.error("Failed to send ack:", err);
+      toast.error(
+        err instanceof Error ? err.message : "Could not notify the admin. Please try again."
+      );
     } finally {
       setIsSendingAck(false);
-      onDismiss();
     }
   };
 
   if (!callData) return null;
 
-  const caller = callData.callerName || "Restaurant Admin / Owner";
+  const isCustomerCall =
+    callData.source === "CUSTOMER" ||
+    (callData.callerName || "").startsWith("Customer");
+
+  const tableSuffix = callData.tableNumber ? ` · Table ${callData.tableNumber}` : "";
+  const defaultCaller = isCustomerCall ? `Customer${tableSuffix}` : "Restaurant Admin / Owner";
+  const caller = callData.callerName || defaultCaller;
+
   const messageText =
-    callData.message || "Admin is calling you! Please report to the counter or service desk immediately.";
+    callData.message ||
+    (isCustomerCall
+      ? "A customer is calling for service. Please visit their table."
+      : "Admin is calling you! Please report to the counter or service desk immediately.");
 
   return (
     <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4">
@@ -167,10 +202,10 @@ export function AdminCallAlertModal({
             <div>
               <div className="flex items-center gap-1.5 text-[10px] uppercase font-bold tracking-wider text-amber-400">
                 <Sparkles size={11} />
-                <span>Urgent Waiter Call</span>
+                <span>{isCustomerCall ? "Customer Service Request" : "Urgent Waiter Call"}</span>
               </div>
               <h2 className="text-xl sm:text-2xl font-bold font-cormorant text-white leading-tight">
-                Admin Is Calling You!
+                {isCustomerCall ? "Customer Needs You!" : "Admin Is Calling You!"}
               </h2>
             </div>
           </div>
@@ -188,6 +223,12 @@ export function AdminCallAlertModal({
         {/* Message Content Body */}
         <div className="mt-4 space-y-2.5">
           <div className="bg-stone-800/90 rounded-2xl p-4 border border-stone-700/80 shadow-inner text-left">
+            {callData.tableNumber && (
+              <span className="inline-flex items-center gap-1 mb-2 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
+                <BellRing size={12} />
+                <span>Table {callData.tableNumber}</span>
+              </span>
+            )}
             <p className="text-[11px] font-semibold text-amber-300/90 flex items-center gap-1.5 mb-1.5">
               <ShieldAlert size={14} className="text-amber-400 shrink-0" />
               <span>From: <strong>{caller}</strong></span>

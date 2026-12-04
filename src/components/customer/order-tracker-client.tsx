@@ -56,6 +56,14 @@ export function OrderTrackerClient({ initialOrder }: { readonly initialOrder: Or
   const [order, setOrder] = useState<OrderData>(initialOrder);
   const [copied, setCopied] = useState(false);
   const [waiterCalled, setWaiterCalled] = useState(false);
+  const [isCallingWaiter, setIsCallingWaiter] = useState(false);
+
+  // Allow the customer to call again after a short cool-down.
+  useEffect(() => {
+    if (!waiterCalled) return;
+    const timer = setTimeout(() => setWaiterCalled(false), 90 * 1000);
+    return () => clearTimeout(timer);
+  }, [waiterCalled]);
 
   useEffect(() => {
     // Poll every 3 seconds for real-time status updates
@@ -89,19 +97,51 @@ export function OrderTrackerClient({ initialOrder }: { readonly initialOrder: Or
     }
   };
 
-  const handleCallWaiter = () => {
-    setWaiterCalled(true);
-    toast.success(`Server alerted for Table ${order.tableNumber}! A staff member will assist you shortly.`, {
-      icon: "🛎️",
-      duration: 4000,
-      style: {
-        borderRadius: "16px",
-        background: "#1c1917",
-        color: "#fff",
-        fontSize: "13px",
-        fontWeight: "600",
-      },
-    });
+  const handleCallWaiter = async () => {
+    if (waiterCalled || isCallingWaiter) return;
+
+    setIsCallingWaiter(true);
+
+    try {
+      const res = await fetch("/api/waiter/call/customer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: order.id,
+          tableId: order.tableId,
+          tableNumber: order.tableNumber,
+          reason: "Customer requested assistance at the table",
+        }),
+      });
+
+      const json = await res.json().catch(() => null);
+
+      if (!res.ok) {
+        throw new Error(json?.error || "Could not alert the staff.");
+      }
+
+      setWaiterCalled(true);
+      toast.success(
+        `Staff alerted for Table ${order.tableNumber || ""}! A waiter is on the way.`,
+        {
+          icon: "🛎️",
+          duration: 4000,
+          style: {
+            borderRadius: "16px",
+            background: "#1c1917",
+            color: "#fff",
+            fontSize: "13px",
+            fontWeight: "600",
+          },
+        }
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Could not alert the staff. Please try again.";
+      toast.error(message, { duration: 4000 });
+    } finally {
+      setIsCallingWaiter(false);
+    }
   };
 
   // 4 Main Culinary Stages
@@ -246,6 +286,13 @@ export function OrderTrackerClient({ initialOrder }: { readonly initialOrder: Or
   const heroInfo = getHeroStatusInfo(order.status);
   const isDarkHero = order.status === "PAID";
   const paymentDetails = getPaymentDetails(order.paymentMethod);
+
+  let callWaiterLabel = "Call Waiter";
+  if (isCallingWaiter) {
+    callWaiterLabel = "Calling...";
+  } else if (waiterCalled) {
+    callWaiterLabel = "Staff Alerted";
+  }
 
   return (
     <div className="space-y-5 animate-in fade-in-50 duration-300">
@@ -535,15 +582,16 @@ export function OrderTrackerClient({ initialOrder }: { readonly initialOrder: Or
           {/* Call Waiter Button */}
           <button
             type="button"
-            onClick={handleCallWaiter}
-            disabled={waiterCalled}
-            className={`py-3.5 px-4 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs active:scale-95 transition-all text-center ${waiterCalled
-              ? "bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed"
-              : "bg-gray-900 hover:bg-black text-white shadow-gray-900/10"
-              }`}
+            onClick={() => void handleCallWaiter()}
+            disabled={waiterCalled || isCallingWaiter}
+            className={`py-3.5 px-4 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs active:scale-95 transition-all text-center ${
+              waiterCalled || isCallingWaiter
+                ? "bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed"
+                : "bg-gray-900 hover:bg-black text-white shadow-gray-900/10"
+            }`}
           >
-            <Bell size={16} />
-            <span>{waiterCalled ? "Staff Alerted" : "Call Waiter"}</span>
+            <Bell size={16} className={isCallingWaiter ? "animate-pulse" : ""} />
+            <span>{callWaiterLabel}</span>
           </button>
         </section>
       </main>

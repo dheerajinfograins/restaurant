@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { PasswordPolicyChecklist } from "@/components/auth/password-policy-checklist";
 import { ROLES, Staff, StaffFormData } from "../types";
 
 interface StaffFormSheetProps {
@@ -18,48 +19,6 @@ interface StaffFormSheetProps {
   setFormData: React.Dispatch<React.SetStateAction<StaffFormData>>;
   onSubmit: () => Promise<void>;
   isSubmitting: boolean;
-}
-
-interface PasswordCriteriaProps {
-  password: string;
-}
-
-function PasswordCriteria({ password }: Readonly<PasswordCriteriaProps>) {
-  if (!password) return null;
-
-  const hasCapital = /^[A-Z]/.test(password);
-  const hasLower = /[a-z]/.test(password);
-  const hasNumberOrSymbol = /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(password);
-  const hasMinLength = password.length >= 6;
-
-  const criteria = [
-    { label: "1st Capital (A-Z)", valid: hasCapital },
-    { label: "Lowercase (a-z)", valid: hasLower },
-    { label: "Number / Symbol", valid: hasNumberOrSymbol },
-    { label: "Min 6 Letters", valid: hasMinLength },
-  ];
-
-  return (
-    <div className="mt-2 p-2 bg-gray-50 rounded-xl border border-gray-200/70 space-y-1">
-      <p className="text-[9px] uppercase font-bold text-gray-500 tracking-wider">
-        Required Format (Capital + Mixed):
-      </p>
-      <div className="grid grid-cols-2 gap-1 text-[10px] font-semibold">
-        {criteria.map((item) => (
-          <span
-            key={item.label}
-            className={`px-1.5 py-0.5 rounded flex items-center gap-1 ${
-              item.valid
-                ? "bg-emerald-100 text-emerald-800"
-                : "bg-white text-gray-400 border border-gray-200"
-            }`}
-          >
-            {item.valid ? "✓" : "○"} {item.label}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 export function StaffFormSheet({
@@ -179,7 +138,7 @@ export function StaffFormSheet({
                 </button>
               </div>
 
-              <PasswordCriteria password={formData.password} />
+              <PasswordPolicyChecklist password={formData.password} />
             </div>
 
             <div className="flex items-center justify-between bg-gray-50 p-3.5 rounded-xl border border-gray-100 mt-2">

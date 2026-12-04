@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import { getPasswordPolicyError } from "@/lib/password-policy";
 
 const isConfiguredRemoteDomain = (url?: string | null) => {
   if (!url) return false;
@@ -81,11 +82,8 @@ const validatePasswordChange = (
 ): string | null => {
   if (!newPassword) return null;
   if (!currentPassword) return "Current password is required to set a new password";
-  if (newPassword.length < 6) return "New password must be at least 6 characters";
-  if (!/^[A-Z]/.test(newPassword)) return "New password must start with a Capital letter (A-Z)";
-  if (!/[a-z]/.test(newPassword) || !/[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(newPassword)) {
-    return "New password must contain lowercase letters and a number or symbol";
-  }
+  const passwordError = getPasswordPolicyError(newPassword);
+  if (passwordError) return passwordError;
   if (newPassword !== confirmPassword) return "New password and confirmation do not match";
   return null;
 };
@@ -567,7 +565,7 @@ export default function ProfileClient() {
                         type={showNewPw ? "text" : "password"}
                         value={formData.newPassword}
                         onChange={(e) => setFormData({ ...formData, newPassword: e.target.value })}
-                        placeholder="Minimum 6 characters"
+                        placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol"
                         className="rounded-2xl border-gray-200 text-sm py-2.5 bg-gray-50/50 pr-10"
                       />
                       <button

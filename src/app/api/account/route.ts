@@ -5,6 +5,7 @@ import { successResponse } from "@/lib/api-response";
 import { getOptionalPayload } from "@/lib/permissions";
 import { deleteImageFromCloudinary, uploadImageToCloudinary } from "@/lib/cloudinary";
 import bcrypt from "bcrypt";
+import { getPasswordPolicyError } from "@/lib/password-policy";
 import { AppError, HTTP_STATUS } from "@/exceptions";
 
 const userResponseSelect = {
@@ -140,11 +141,12 @@ async function resolveUpdatedPassword(
     throw new AppError("Incorrect current password", HTTP_STATUS.BAD_REQUEST);
   }
 
-  if (typeof newPassword !== "string" || newPassword.length < 6) {
-    throw new AppError("New password must be at least 6 characters long", HTTP_STATUS.BAD_REQUEST);
+  const passwordError = getPasswordPolicyError(newPassword);
+  if (passwordError) {
+    throw new AppError(passwordError, HTTP_STATUS.BAD_REQUEST);
   }
 
-  return bcrypt.hash(newPassword, 10);
+  return bcrypt.hash(newPassword as string, 10);
 }
 
 export async function GET() {

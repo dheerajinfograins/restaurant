@@ -34,17 +34,11 @@ const loginSchema = z.object({
       },
       { message: "Please enter a valid email (e.g. admin@restaurant.com) or Admin ID" }
     ),
+  // Login only checks that a password was entered. Existing accounts may have
+  // older passwords that do not match the new creation policy.
   password: z
     .string()
-    .min(1, { message: "Password is required" })
-    .min(6, { message: "Password must be at least 6 characters" })
-    .regex(/^[A-Z]/, {
-      message: "Password must start with a Capital letter (A-Z)",
-    })
-    .refine(
-      (val) => /[a-z]/.test(val) && /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(val),
-      { message: "Password must contain lowercase letters and a number or symbol" }
-    ),
+    .min(1, { message: "Password is required" }),
   rememberMe: z.boolean().default(false).optional(),
 });
 
@@ -78,20 +72,20 @@ function RequirementItem({ isValid, label }: Readonly<RequirementItemProps>) {
 }
 
 interface PasswordRequirementsProps {
-  readonly startsWithCapital: boolean;
+  readonly hasUppercase: boolean;
   readonly hasLowercase: boolean;
   readonly hasMixedNumberOrSymbol: boolean;
   readonly hasMinLength: boolean;
 }
 
 function PasswordRequirements({
-  startsWithCapital,
+  hasUppercase,
   hasLowercase,
   hasMixedNumberOrSymbol,
   hasMinLength,
 }: Readonly<PasswordRequirementsProps>) {
   const isAllValid =
-    startsWithCapital && hasLowercase && hasMixedNumberOrSymbol && hasMinLength;
+    hasUppercase && hasLowercase && hasMixedNumberOrSymbol && hasMinLength;
 
   return (
     <div className="mt-2 p-2.5 bg-stone-50/90 rounded-2xl border border-stone-200/90 space-y-1.5 animate-in fade-in duration-200">
@@ -104,10 +98,10 @@ function PasswordRequirements({
         )}
       </p>
       <div className="grid grid-cols-2 gap-1.5 text-[10px] sm:text-[11px] font-semibold">
-        <RequirementItem isValid={startsWithCapital} label="1st Capital (A-Z)" />
+        <RequirementItem isValid={hasUppercase} label="Uppercase (A-Z)" />
         <RequirementItem isValid={hasLowercase} label="Lowercase (a-z)" />
         <RequirementItem isValid={hasMixedNumberOrSymbol} label="Number / @#$" />
-        <RequirementItem isValid={hasMinLength} label="Min 6 Letters" />
+        <RequirementItem isValid={hasMinLength} label="Min 8 Characters" />
       </div>
     </div>
   );
@@ -138,10 +132,10 @@ export default function LoginForm({
     name: "password",
     defaultValue: "",
   }) || "";
-  const startsWithCapital = /^[A-Z]/.test(watchedPassword);
+  const hasUppercase = /[A-Z]/.test(watchedPassword);
   const hasLowercase = /[a-z]/.test(watchedPassword);
   const hasMixedNumberOrSymbol = /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(watchedPassword);
-  const hasMinLength = watchedPassword.length >= 6;
+  const hasMinLength = watchedPassword.length >= 8;
 
   async function onSubmit(data: LoginFormValues) {
     setIsLoading(true);
@@ -246,7 +240,7 @@ export default function LoginForm({
               <FormItem>
                 <div className="flex items-center justify-between">
                   <FormLabel className="text-stone-700 font-bold text-xs">Password</FormLabel>
-                  <span className="text-[10px] text-amber-700 font-semibold">1st Letter Capital + Mixed</span>
+                  <span className="text-[10px] text-amber-700 font-semibold">Mixed characters</span>
                 </div>
                 <FormControl>
                   <div suppressHydrationWarning className="relative flex items-center">
@@ -271,7 +265,7 @@ export default function LoginForm({
                 {/* Real-time Live Password Requirement Indicator */}
                 {watchedPassword.length > 0 && (
                   <PasswordRequirements
-                    startsWithCapital={startsWithCapital}
+                    hasUppercase={hasUppercase}
                     hasLowercase={hasLowercase}
                     hasMixedNumberOrSymbol={hasMixedNumberOrSymbol}
                     hasMinLength={hasMinLength}

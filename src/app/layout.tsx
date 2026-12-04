@@ -9,7 +9,7 @@ const inter = Inter({
 
 const cormorantGaramond = Cormorant_Garamond({
   weight: ["300", "400", "500", "600", "700"],
-  variable: "--font-cormorant",
+  variable: "--font-cormorant-garamond",
   subsets: ["latin"],
 });
 

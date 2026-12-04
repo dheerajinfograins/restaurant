@@ -5,6 +5,7 @@ import { successResponse } from "@/lib/api-response";
 import { requireRoles } from "@/lib/permissions";
 import { AppError, HTTP_STATUS } from "@/exceptions";
 import { hashPassword } from "@/lib/bcrypt";
+import { getPasswordPolicyError } from "@/lib/password-policy";
 import { DietaryCategory, UserRole } from "@prisma/client";
 import { emitAppSocketEvent } from "@/lib/socket-server";
 
@@ -118,8 +119,9 @@ export async function POST(request: NextRequest) {
     if (!ownerEmail?.trim()) {
       throw new AppError("Owner email is required", HTTP_STATUS.BAD_REQUEST);
     }
-    if (!ownerPassword || typeof ownerPassword !== "string" || ownerPassword.length < 6) {
-      throw new AppError("Owner password must be at least 6 characters", HTTP_STATUS.BAD_REQUEST);
+    const ownerPasswordError = getPasswordPolicyError(ownerPassword);
+    if (ownerPasswordError) {
+      throw new AppError(ownerPasswordError, HTTP_STATUS.BAD_REQUEST);
     }
 
     // Check unique constraints for restaurant

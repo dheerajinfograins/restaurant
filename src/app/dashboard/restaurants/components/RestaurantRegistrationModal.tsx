@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import axios from "axios";
 import { copyToClipboard } from "@/lib/utils";
+import { getPasswordPolicyError } from "@/lib/password-policy";
+import { PasswordPolicyChecklist } from "@/components/auth/password-policy-checklist";
 
 interface RestaurantRegistrationModalProps {
   readonly isOpen: boolean;
@@ -68,14 +70,36 @@ export default function RestaurantRegistrationModal({
   } | null>(null);
 
   const generateRandomPassword = () => {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
-    const randomValues = new Uint32Array(10);
+    const uppercase = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const lowercase = "abcdefghijkmnpqrstuvwxyz";
+    const numbers = "23456789";
+    const symbols = "!@#$%^&*";
+    const all = uppercase + lowercase + numbers + symbols;
+
+    const randomValues = new Uint32Array(12);
     window.crypto.getRandomValues(randomValues);
-    let pass = "";
-    for (let i = 0; i < 10; i++) {
-      pass += chars[randomValues[i] % chars.length];
+
+    const pick = (chars: string, index: number) =>
+      chars[randomValues[index] % chars.length];
+
+    // Guarantee at least one character from every required group.
+    const chars = [
+      pick(uppercase, 0),
+      pick(lowercase, 1),
+      pick(numbers, 2),
+      pick(symbols, 3),
+      ...Array.from({ length: 8 }, (_, index) => pick(all, index + 4)),
+    ];
+
+    // Fisher-Yates shuffle with cryptographic randomness.
+    const shuffleValues = new Uint32Array(chars.length);
+    window.crypto.getRandomValues(shuffleValues);
+    for (let i = chars.length - 1; i > 0; i -= 1) {
+      const j = shuffleValues[i] % (i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
     }
-    setOwnerPassword(pass);
+
+    setOwnerPassword(chars.join(""));
     toast.success("Generated secure password!");
   };
 
@@ -92,8 +116,9 @@ export default function RestaurantRegistrationModal({
     e.preventDefault();
     if (!ownerName.trim()) return toast.error("Please enter owner name");
     if (!ownerEmail.trim()) return toast.error("Please enter owner email");
-    if (!ownerPassword || ownerPassword.length < 6) {
-      return toast.error("Password must be at least 6 characters");
+    const passwordError = getPasswordPolicyError(ownerPassword);
+    if (passwordError) {
+      return toast.error(passwordError);
     }
 
     try {
@@ -496,7 +521,7 @@ export default function RestaurantRegistrationModal({
                   <Input
                     id="ownerPassword"
                     type={showPassword ? "text" : "password"}
-                    placeholder="Min 6 characters"
+                    placeholder="Min 8 characters: A-Z, a-z, 0-9, symbol"
                     value={ownerPassword}
                     onChange={(e) => setOwnerPassword(e.target.value)}
                     required
@@ -510,6 +535,7 @@ export default function RestaurantRegistrationModal({
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                <PasswordPolicyChecklist password={ownerPassword} />
               </div>
 
               <div className="flex justify-between items-center pt-4 border-t border-culinary-border/50">

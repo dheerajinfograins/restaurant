@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { UserRole } from "@prisma/client";
+import { getPasswordPolicyError } from "@/lib/password-policy";
 
 const userRoleSchema = z.enum([
   UserRole.SUPER_ADMIN,
@@ -14,6 +15,16 @@ const phoneRegex = /^(?:(?:\+|00)91[\s-]?)?[6-9]\d{9}$/;
 const emailRegex = /^[\w.%+-]+@[\w.-]+\.[a-zA-Z]{2,}$/;
 
 /**
+ * Mixed-character password rule (uppercase + lowercase + number + special).
+ */
+const strongPasswordSchema = z.string().superRefine((value, ctx) => {
+  const error = getPasswordPolicyError(value);
+  if (error) {
+    ctx.addIssue({ code: "custom", message: error });
+  }
+});
+
+/**
  * Login Validation
  */
 export const loginSchema = z.object({
@@ -25,9 +36,11 @@ export const loginSchema = z.object({
       "Please enter a valid email or mobile number."
     ),
 
+  // Login must accept existing passwords. The mixed-character rule only
+  // applies when a password is created or changed.
   password: z
     .string()
-    .min(8, "Password must be at least 8 characters.")
+    .min(1, "Password is required.")
     .max(100, "Password is too long."),
 });
 
@@ -46,10 +59,7 @@ export const createUserSchema = z.object({
     .trim()
     .pipe(z.email("Please enter a valid email address.")),
 
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters.")
-    .max(100),
+  password: strongPasswordSchema,
 
   phone: z
     .string()

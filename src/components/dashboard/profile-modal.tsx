@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import { getPasswordPolicyError } from "@/lib/password-policy";
 
 const isConfiguredRemoteDomain = (url?: string | null) => {
   if (!url) return false;
@@ -156,8 +157,9 @@ function validatePasswordChange(
   if (!currentPassword) {
     return "Current password is required to change your password";
   }
-  if (newPassword.length < 6) {
-    return "New password must be at least 6 characters";
+  const passwordError = getPasswordPolicyError(newPassword);
+  if (passwordError) {
+    return passwordError;
   }
   if (newPassword !== confirmPassword) {
     return "New password and confirm password do not match";
@@ -373,7 +375,7 @@ function SecurityTabContent({
                 type={showNewPw ? "text" : "password"}
                 value={formData.newPassword}
                 onChange={(e) => setFormData((prev) => ({ ...prev, newPassword: e.target.value }))}
-                placeholder="Minimum 6 characters"
+                placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol"
                 className="rounded-xl border-gray-200 text-xs py-2 bg-white pr-9"
               />
               <button

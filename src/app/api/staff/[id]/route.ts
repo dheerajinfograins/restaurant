@@ -5,6 +5,7 @@ import { AppError, HTTP_STATUS } from "@/exceptions";
 import { successResponse } from "@/lib/api-response";
 import { requireRoles, getAuthenticatedRestaurantId } from "@/lib/permissions";
 import bcrypt from "bcrypt";
+import { getPasswordPolicyError } from "@/lib/password-policy";
 import { Prisma } from "@prisma/client";
 import { emitAppSocketEvent } from "@/lib/socket-server";
 
@@ -80,13 +81,16 @@ async function validatePhone(
 }
 
 async function validatePassword(password: unknown): Promise<string | undefined> {
-  if (typeof password !== "string" || !password.trim()) {
+  if (password === undefined || password === null || password === "") {
     return undefined;
   }
-  if (password.length < 6) {
-    throw new AppError("New password must be at least 6 characters long", HTTP_STATUS.BAD_REQUEST);
+
+  const passwordError = getPasswordPolicyError(password);
+  if (passwordError) {
+    throw new AppError(passwordError, HTTP_STATUS.BAD_REQUEST);
   }
-  return bcrypt.hash(password, 10);
+
+  return bcrypt.hash(password as string, 10);
 }
 
 async function buildStaffUpdateData(

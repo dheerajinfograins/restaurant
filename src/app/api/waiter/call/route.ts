@@ -3,6 +3,39 @@ import { prisma } from "@/lib/prisma";
 import { getOptionalPayload } from "@/lib/permissions";
 import { emitAppSocketEvent } from "@/lib/socket-server";
 
+function extractTableNumber(callerName?: string | null): string | undefined {
+  if (!callerName) return undefined;
+  const match = /Table\s+([^)]+)/i.exec(callerName);
+  return match?.[1]?.trim() || undefined;
+}
+
+function formatWaiterCall(c: {
+  id: string;
+  waiterId: string;
+  callerName: string | null;
+  message: string | null;
+  status: string;
+  createdAt: Date;
+  acknowledgedAt: Date | null;
+  waiter: { name: string } | null;
+}) {
+  const isCustomerCall = (c.callerName || "").startsWith("Customer");
+
+  return {
+    id: c.id,
+    waiterId: c.waiterId,
+    waiterName: c.waiter?.name || "Waiter",
+    callerName: c.callerName || "Admin / Manager",
+    message: c.message || "Admin is calling you!",
+    status: c.status,
+    timestamp: c.createdAt.toISOString(),
+    acknowledgedAt: c.acknowledgedAt?.toISOString() || null,
+    tableNumber: isCustomerCall ? extractTableNumber(c.callerName) : undefined,
+    source: isCustomerCall ? ("CUSTOMER" as const) : ("ADMIN" as const),
+    forAllWaiters: isCustomerCall || undefined,
+  };
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -91,17 +124,29 @@ export async function GET(request: Request) {
       rawWaiterId && rawWaiterId !== "undefined" && rawWaiterId !== "null"
         ? rawWaiterId
         : payload?.id;
+    const resolvedRestaurantId = restaurantId || payload?.restaurantId || undefined;
 
     // Generous 30-minute window for pending calls to handle server clock differences
     const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000);
 
     if (resolvedWaiterId) {
-      // Find latest pending call for this waiter
+      // Calls targeted at this waiter, PLUS customer "Call Waiter" bells for
+      // the whole restaurant (those are handled by whichever waiter is free).
       const pendingCalls = await prisma.waiterCall.findMany({
         where: {
-          waiterId: resolvedWaiterId,
           ...(activeOnly ? { status: "PENDING" } : {}),
           createdAt: { gte: thirtyMinutesAgo },
+          OR: [
+            { waiterId: resolvedWaiterId },
+            ...(resolvedRestaurantId
+              ? [
+                  {
+                    restaurantId: resolvedRestaurantId,
+                    callerName: { startsWith: "Customer" },
+                  },
+                ]
+              : []),
+          ],
         },
         include: {
           waiter: {
@@ -112,16 +157,7 @@ export async function GET(request: Request) {
         take: 5,
       });
 
-      const formatted = pendingCalls.map((c) => ({
-        id: c.id,
-        waiterId: c.waiterId,
-        waiterName: c.waiter?.name || "Waiter",
-        callerName: c.callerName || "Admin / Manager",
-        message: c.message || "Admin is calling you!",
-        status: c.status,
-        timestamp: c.createdAt.toISOString(),
-        acknowledgedAt: c.acknowledgedAt?.toISOString() || null,
-      }));
+      const formatted = pendingCalls.map(formatWaiterCall);
 
       return NextResponse.json({
         success: true,
@@ -146,16 +182,7 @@ export async function GET(request: Request) {
         take: 10,
       });
 
-      const formatted = recentCalls.map((c) => ({
-        id: c.id,
-        waiterId: c.waiterId,
-        waiterName: c.waiter?.name || "Waiter",
-        callerName: c.callerName || "Admin / Manager",
-        message: c.message || "Admin is calling you!",
-        status: c.status,
-        timestamp: c.createdAt.toISOString(),
-        acknowledgedAt: c.acknowledgedAt?.toISOString() || null,
-      }));
+      const formatted = recentCalls.map(formatWaiterCall);
 
       return NextResponse.json({
         success: true,

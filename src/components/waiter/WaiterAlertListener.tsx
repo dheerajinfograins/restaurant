@@ -19,21 +19,27 @@ export function WaiterAlertListener() {
     if (!socket) return;
 
     const handleAdminCall = (data: AdminCallData) => {
-      if (!data.waiterId || !currentUser?.id || data.waiterId === currentUser.id) {
-        if (data.id && dismissedCallIdsRef.current.has(data.id)) return;
+      if (data.id && dismissedCallIdsRef.current.has(data.id)) return;
 
-        const now = Date.now();
-        if (
-          (data.id && data.id === lastCallIdRef.current) ||
-          (now - lastCallTimeRef.current < 4000 && data.waiterId === currentUser?.id)
-        ) {
-          return;
-        }
+      // Customer "Call Waiter" bells are broadcast to every waiter. Admin
+      // calls are targeted at one waiter only.
+      const isForMe =
+        Boolean(data.forAllWaiters) ||
+        !data.waiterId ||
+        !currentUser?.id ||
+        data.waiterId === currentUser.id;
 
-        lastCallIdRef.current = data.id || null;
-        lastCallTimeRef.current = now;
-        setAdminCall(data);
+      if (!isForMe) return;
+
+      const now = Date.now();
+      if (data.id && data.id === lastCallIdRef.current) return;
+      if (now - lastCallTimeRef.current < 4000 && data.waiterId === currentUser?.id) {
+        return;
       }
+
+      lastCallIdRef.current = data.id || null;
+      lastCallTimeRef.current = now;
+      setAdminCall(data);
     };
 
     const handleStaffStatusChanged = (data: { userId: string; isActive: boolean }) => {
@@ -51,27 +57,45 @@ export function WaiterAlertListener() {
       }
     };
 
+    const handleCallAcknowledged = (data: { callId?: string; id?: string }) => {
+      const ackedCallId = data.callId || data.id;
+      if (!ackedCallId) return;
+
+      dismissedCallIdsRef.current.add(ackedCallId);
+      setAdminCall((prev) => (prev?.id === ackedCallId ? null : prev));
+    };
+
     socket.on("waiter:call", handleAdminCall);
+    socket.on("waiter:call:acknowledged", handleCallAcknowledged);
     socket.on("staff:status_changed", handleStaffStatusChanged);
 
     return () => {
       socket.off("waiter:call", handleAdminCall);
+      socket.off("waiter:call:acknowledged", handleCallAcknowledged);
       socket.off("staff:status_changed", handleStaffStatusChanged);
     };
   }, [socket, currentUser?.id]);
 
-  // 2. High-reliability Polling (every 2.0s) for active calls (works 100% on Vercel and serverless)
+  // 2. High-reliability polling (every 2s) as a fallback when sockets are
+  // blocked (Vercel, restrictive proxies, iOS backgrounding).
   useEffect(() => {
     let isCancelled = false;
 
     const checkActiveCalls = async () => {
       try {
-        const query = currentUser?.id
-          ? `?waiterId=${encodeURIComponent(currentUser.id)}&activeOnly=true`
-          : `?activeOnly=true`;
+        const params = new URLSearchParams({
+          activeOnly: "true",
+          t: String(Date.now()),
+        });
 
-        const res = await fetch(`/api/waiter/call${query}&t=${Date.now()}`);
+        if (currentUser?.id) params.set("waiterId", currentUser.id);
+        if (currentUser?.restaurantId) params.set("restaurantId", currentUser.restaurantId);
+
+        const res = await fetch(`/api/waiter/call?${params.toString()}`, {
+          cache: "no-store",
+        });
         if (!res.ok) return;
+
         const json = await res.json();
         if (isCancelled) return;
 
@@ -79,15 +103,25 @@ export function WaiterAlertListener() {
           json?.activeCall ||
           (Array.isArray(json?.calls) && json.calls.length > 0 ? json.calls[0] : null);
 
-        if (incomingCall?.id) {
-          if (!dismissedCallIdsRef.current.has(incomingCall.id)) {
-            setAdminCall((prev) => {
-              if (prev && prev.id === incomingCall.id) return prev;
-              lastCallIdRef.current = incomingCall.id;
-              return incomingCall;
-            });
-          }
+        if (!incomingCall?.id) {
+          // The call was acknowledged/dismissed elsewhere. Close the modal,
+          // but only after a short grace period to avoid flicker.
+          setAdminCall((prev) => {
+            if (!prev) return prev;
+            if (Date.now() - lastCallTimeRef.current < 3000) return prev;
+            return null;
+          });
+          return;
         }
+
+        if (dismissedCallIdsRef.current.has(incomingCall.id)) return;
+
+        setAdminCall((prev) => {
+          if (prev?.id === incomingCall.id) return prev;
+          lastCallIdRef.current = incomingCall.id;
+          lastCallTimeRef.current = Date.now();
+          return incomingCall;
+        });
       } catch {
         // Silently catch network errors during offline / navigation
       }
@@ -103,28 +137,37 @@ export function WaiterAlertListener() {
       isCancelled = true;
       clearInterval(interval);
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, currentUser?.restaurantId]);
 
   const handleDismiss = useCallback(async () => {
     if (adminCall) {
       if (adminCall.id) {
         dismissedCallIdsRef.current.add(adminCall.id);
       }
-      try {
-        await fetch("/api/waiter/call/dismiss", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            callId: adminCall.id,
-            waiterId: adminCall.waiterId || currentUser?.id,
-          }),
-        });
-      } catch {
-        // ignore
+
+      const isCustomerCall =
+        adminCall.source === "CUSTOMER" ||
+        (adminCall.callerName || "").startsWith("Customer");
+
+      // Customer bells are broadcast to every waiter; dismissing locally must
+      // not cancel the request on the server for other waiters.
+      if (!isCustomerCall) {
+        try {
+          await fetch("/api/waiter/call/dismiss", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              callId: adminCall.id,
+              waiterId: currentUser?.id || adminCall.waiterId,
+            }),
+          });
+        } catch {
+          // ignore
+        }
       }
     }
     setAdminCall(null);
-  }, [adminCall, currentUser?.id]);
+  }, [adminCall, currentUser]);
 
   const handleAcknowledge = useCallback(() => {
     if (adminCall?.id) {
@@ -138,6 +181,8 @@ export function WaiterAlertListener() {
       callData={adminCall}
       onDismiss={handleDismiss}
       onAcknowledgeSuccess={handleAcknowledge}
+      ackWaiterId={currentUser?.id}
+      ackWaiterName={currentUser?.name}
     />
   );
 }

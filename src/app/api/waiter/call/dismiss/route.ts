@@ -1,21 +1,48 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getOptionalPayload } from "@/lib/permissions";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const { callId, waiterId } = body;
 
-    if (!waiterId) {
-      return NextResponse.json({ error: "waiterId is required" }, { status: 400 });
+    if (!waiterId && !callId) {
+      return NextResponse.json(
+        { error: "callId or waiterId is required" },
+        { status: 400 }
+      );
     }
 
     if (callId) {
+      const call = await prisma.waiterCall.findUnique({
+        where: { id: callId },
+        select: { id: true, restaurantId: true },
+      });
+
+      if (call && waiterId) {
+        const payload = await getOptionalPayload();
+        const waiter = await prisma.user.findUnique({
+          where: { id: waiterId },
+          select: { restaurantId: true },
+        });
+        const waiterRestaurantId = waiter?.restaurantId || payload?.restaurantId || null;
+
+        if (waiterRestaurantId && waiterRestaurantId !== call.restaurantId) {
+          return NextResponse.json(
+            { error: "Not allowed to dismiss this call" },
+            { status: 403 }
+          );
+        }
+      }
+
+      // Only dismiss calls that are still pending. Never overwrite a call the
+      // waiter has already acknowledged ("I'm on my way").
       await prisma.waiterCall.updateMany({
-        where: { id: callId, waiterId },
+        where: { id: callId, status: "PENDING" },
         data: { status: "DISMISSED" },
       });
-    } else {
+    } else if (waiterId) {
       await prisma.waiterCall.updateMany({
         where: {
           waiterId,

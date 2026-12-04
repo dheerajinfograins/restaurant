@@ -5,6 +5,7 @@ import { AppError, HTTP_STATUS } from "@/exceptions";
 import { successResponse } from "@/lib/api-response";
 import { requireRoles, getAuthenticatedRestaurantId } from "@/lib/permissions";
 import bcrypt from "bcrypt";
+import { getPasswordPolicyError } from "@/lib/password-policy";
 import { NextRequest } from "next/server";
 import { UserRole, Prisma } from "@prisma/client";
 
@@ -87,8 +88,9 @@ export async function POST(request: NextRequest) {
       throw new AppError("Valid email address is required", HTTP_STATUS.BAD_REQUEST);
     }
 
-    if (!password || typeof password !== "string" || password.length < 6) {
-      throw new AppError("Password must be at least 6 characters long", HTTP_STATUS.BAD_REQUEST);
+    const passwordError = getPasswordPolicyError(password);
+    if (passwordError) {
+      throw new AppError(passwordError, HTTP_STATUS.BAD_REQUEST);
     }
 
     if (!role || !Object.values(UserRole).includes(role as UserRole)) {

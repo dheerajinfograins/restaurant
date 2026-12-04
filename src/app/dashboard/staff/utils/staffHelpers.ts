@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getPasswordPolicyError } from "@/lib/password-policy";
 import { Staff, StaffFormData, StaffKpiStats } from "../types";
 
 export const getApiErrorMessage = (error: unknown, fallback: string): string => {
@@ -8,18 +9,8 @@ export const getApiErrorMessage = (error: unknown, fallback: string): string => 
   return fallback;
 };
 
-export const validatePasswordCriteria = (password: string): string | null => {
-  if (password.length < 6) {
-    return "Password must be at least 6 characters long.";
-  }
-  if (!/^[A-Z]/.test(password)) {
-    return "Password must start with a Capital letter (A-Z).";
-  }
-  if (!/[a-z]/.test(password) || !/[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(password)) {
-    return "Password must contain lowercase letters and a number or symbol.";
-  }
-  return null;
-};
+export const validatePasswordCriteria = (password: string): string | null =>
+  getPasswordPolicyError(password);
 
 export const validateStaffForm = (formData: StaffFormData, isEditing: boolean): string | null => {
   const trimmedName = formData.name.trim();
@@ -32,8 +23,8 @@ export const validateStaffForm = (formData: StaffFormData, isEditing: boolean): 
     return "Please enter a valid email address.";
   }
 
-  if (!isEditing && (!formData.password || formData.password.length < 6)) {
-    return "Password must be at least 6 characters long.";
+  if (!isEditing && !formData.password) {
+    return "Password is required.";
   }
 
   if (formData.password) {

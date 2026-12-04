@@ -22,7 +22,7 @@ export function emitAppSocketEvent(
       // Room array broadcasts to the restaurant room AND super_admin room without duplication
       io.to([`restaurant:${restaurantId}`, "super_admin"]).emit(eventName, data);
     } else {
-      io.emit(eventName, data);
+      io.to("super_admin").emit(eventName, data);
     }
   } catch (err) {
     console.error(`Failed to emit socket event '${eventName}':`, err);
